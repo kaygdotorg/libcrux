@@ -1,3 +1,6 @@
+#[cfg(not(any(hax, eurydice)))]
+use libcrux_secrets::Zeroize;
+
 use libcrux_intrinsics::avx2::*;
 
 #[cfg_attr(hax, hax_lib::ensures(|result| fstar!(r#"
@@ -108,4 +111,6 @@ pub(in crate::simd::avx2) fn serialize(simd_unit: &Vec256, out: &mut [u8]) {
 
         _ => unreachable!(),
     }
+    #[cfg(not(any(hax, eurydice)))]
+    serialized.zeroize();
 }

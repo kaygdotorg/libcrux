@@ -48,16 +48,23 @@ pub(crate) fn compute_matrix_x_mask<SIMDUnit: Operations>(
     mask: &[PolynomialRingElement<SIMDUnit>],
     result: &mut [PolynomialRingElement<SIMDUnit>],
 ) {
+    // Every multiplication replaces the whole scratch polynomial. Reuse its
+    // storage so only the last product needs an explicit wipe.
+    #[cfg(not(any(hax, eurydice)))]
+    let mut product = PolynomialRingElement::zero();
     for i in 0..rows_in_a {
         for j in 0..columns_in_a {
             // We could make `matrix` mutable here and avoid copying.
             // But that would require sampling the matrix multiple times.
             // That's not worth it.
+            #[cfg(any(hax, eurydice))]
             let mut product = mask[j];
+            #[cfg(not(any(hax, eurydice)))]
+            {
+                product = mask[j];
+            }
             ntt_multiply_montgomery(&mut product, &matrix[i * columns_in_a + j]);
             PolynomialRingElement::<SIMDUnit>::add(&mut result[i], &product);
-            #[cfg(not(any(hax, eurydice)))]
-            product.zeroize();
         }
         // We do a Barrett reduction here, since the absolute value of
         // `columns_in_a` additions might be as large as `columns_in_a
@@ -66,6 +73,8 @@ pub(crate) fn compute_matrix_x_mask<SIMDUnit: Operations>(
         result[i].barrett_reduce();
         invert_ntt_montgomery(&mut result[i]);
     }
+    #[cfg(not(any(hax, eurydice)))]
+    product.zeroize();
 }
 
 #[inline(always)]
