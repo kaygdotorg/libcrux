@@ -1,3 +1,6 @@
+#[cfg(not(any(hax, eurydice)))]
+use libcrux_secrets::Zeroize;
+
 #[cfg(hax)]
 use crate::simd::traits::specs::*;
 use crate::simd::traits::{Operations, COEFFICIENTS_IN_SIMD_UNIT, SIMD_UNITS_IN_RING_ELEMENT};
@@ -6,6 +9,15 @@ use crate::simd::traits::{Operations, COEFFICIENTS_IN_SIMD_UNIT, SIMD_UNITS_IN_R
 #[cfg_attr(hax, hax_lib::fstar::after("open Libcrux_ml_dsa.Simd.Traits.Specs"))]
 pub(crate) struct PolynomialRingElement<SIMDUnit: Operations> {
     pub(crate) simd_units: [SIMDUnit; SIMD_UNITS_IN_RING_ELEMENT],
+}
+
+/// Wipe the coefficients in place, using the same operation for each backend.
+#[cfg(not(any(hax, eurydice)))]
+impl<SIMDUnit: Operations> Zeroize for PolynomialRingElement<SIMDUnit> {
+    #[inline(always)]
+    fn zeroize(&mut self) {
+        self.simd_units.zeroize();
+    }
 }
 
 #[cfg_attr(hax, hax_lib::attributes)]

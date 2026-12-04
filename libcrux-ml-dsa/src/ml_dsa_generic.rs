@@ -1,3 +1,6 @@
+#[cfg(not(any(hax, eurydice)))]
+use libcrux_secrets::Zeroize;
+
 use libcrux_secrets::mem_requests::{ct_classify, ct_declassify};
 
 use crate::{
@@ -52,6 +55,8 @@ pub(crate) mod generic {
         BITS_PER_GAMMA1_COEFFICIENT,
     );
 
+    /// Generate the serialized key pair and wipe temporary key material.
+    #[cfg_attr(any(hax, eurydice), allow(unused_mut))]
     #[inline(always)]
     pub(crate) fn generate_key_pair<
         SIMDUnit: Operations,
@@ -61,7 +66,7 @@ pub(crate) mod generic {
         Shake256Xof: shake256::Xof,
         Shake256X4: shake256::XofX4,
     >(
-        randomness: [u8; KEY_GENERATION_RANDOMNESS_SIZE],
+        mut randomness: [u8; KEY_GENERATION_RANDOMNESS_SIZE],
         signing_key: &mut [u8],
         verification_key: &mut [u8],
     ) {
@@ -82,7 +87,19 @@ pub(crate) mod generic {
             shake.squeeze(&mut seed_expanded);
         }
 
+        #[cfg(not(any(hax, eurydice)))]
+        randomness.zeroize();
+
+        // Keep the backing array accessible for wiping in native builds.
+        #[cfg(not(any(hax, eurydice)))]
+        let (seed_for_a, secret_seeds) = seed_expanded.split_at(SEED_FOR_A_SIZE);
+        #[cfg(not(any(hax, eurydice)))]
+        let (seed_for_error_vectors, seed_for_signing) =
+            secret_seeds.split_at(SEED_FOR_ERROR_VECTORS_SIZE);
+
+        #[cfg(any(hax, eurydice))]
         let (seed_for_a, seed_expanded) = seed_expanded.split_at(SEED_FOR_A_SIZE);
+        #[cfg(any(hax, eurydice))]
         let (seed_for_error_vectors, seed_for_signing) =
             seed_expanded.split_at(SEED_FOR_ERROR_VECTORS_SIZE);
 
@@ -109,6 +126,12 @@ pub(crate) mod generic {
                 &s1_s2,
                 &mut t0,
             );
+            // The matrix now holds products with the secret vector.
+            #[cfg(not(any(hax, eurydice)))]
+            {
+                s1_ntt.zeroize();
+                a_as_ntt.zeroize();
+            }
         }
 
         // Declassification: `t` is part of the public key, but split
@@ -134,8 +157,16 @@ pub(crate) mod generic {
             &t0,
             signing_key,
         );
+        #[cfg(not(any(hax, eurydice)))]
+        {
+            seed_expanded.zeroize();
+            s1_s2.zeroize();
+            t0.zeroize();
+        }
     }
 
+    /// Sign and wipe secret scratch after each attempt and before returning.
+    #[cfg_attr(any(hax, eurydice), allow(unused_mut))]
     #[inline(always)]
     pub(crate) fn sign_internal<
         SIMDUnit: Operations,
@@ -148,7 +179,7 @@ pub(crate) mod generic {
         signing_key: &[u8],
         message: &[u8],
         domain_separation_context: Option<DomainSeparationContext>,
-        randomness: [u8; SIGNING_RANDOMNESS_SIZE],
+        mut randomness: [u8; SIGNING_RANDOMNESS_SIZE],
         signature: &mut [u8; SIGNATURE_SIZE],
     ) -> Result<(), SigningError> {
         // Split the signing key into its parts.
@@ -208,6 +239,8 @@ pub(crate) mod generic {
 
             shake.squeeze(&mut mask_seed);
         }
+        #[cfg(not(any(hax, eurydice)))]
+        randomness.zeroize();
 
         let mut domain_separator_for_mask: u16 = 0;
         let mut attempt = 0;
@@ -259,6 +292,11 @@ pub(crate) mod generic {
                     &mut w0,
                     &mut commitment,
                 );
+                #[cfg(not(any(hax, eurydice)))]
+                {
+                    mask_ntt.zeroize();
+                    a_x_mask.zeroize();
+                }
             }
 
             let mut commitment_hash_candidate = [0; COMMITMENT_HASH_SIZE];
@@ -275,6 +313,8 @@ pub(crate) mod generic {
                 shake.absorb_final(&commitment_serialized);
 
                 shake.squeeze(&mut commitment_hash_candidate);
+                #[cfg(not(any(hax, eurydice)))]
+                commitment_serialized.zeroize();
             }
 
             // Declassification: Revealing the verifier challenge
@@ -310,6 +350,11 @@ pub(crate) mod generic {
 
             add_vectors::<SIMDUnit>(COLUMNS_IN_A, &mut mask, &challenge_times_s1);
             subtract_vectors::<SIMDUnit>(ROWS_IN_A, &mut w0, &challenge_times_s2);
+            #[cfg(not(any(hax, eurydice)))]
+            {
+                challenge_times_s1.zeroize();
+                challenge_times_s2.zeroize();
+            }
 
             // NOTE: Regarding the norm checks below, it is safe to
             // leak the index of a violating coefficient during ML-DSA
@@ -377,9 +422,28 @@ pub(crate) mod generic {
                             signer_response = Some(mask);
                             hint = Some(hint_candidate);
                         }
+                        #[cfg(not(any(hax, eurydice)))]
+                        hint_candidate.zeroize();
                     }
+                    #[cfg(not(any(hax, eurydice)))]
+                    challenge_times_t0.zeroize();
                 }
             }
+            // This also runs after rejection, when the candidate stays secret.
+            #[cfg(not(any(hax, eurydice)))]
+            {
+                mask.zeroize();
+                w0.zeroize();
+                commitment.zeroize();
+            }
+        }
+
+        #[cfg(not(any(hax, eurydice)))]
+        {
+            mask_seed.zeroize();
+            s1_as_ntt.zeroize();
+            s2_as_ntt.zeroize();
+            t0_as_ntt.zeroize();
         }
 
         let commitment_hash = match commitment_hash {

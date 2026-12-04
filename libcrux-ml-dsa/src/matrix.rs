@@ -1,3 +1,6 @@
+#[cfg(not(any(hax, eurydice)))]
+use libcrux_secrets::Zeroize;
+
 use crate::{
     arithmetic::shift_left_then_reduce,
     constants::BITS_IN_LOWER_PART_OF_T,
@@ -53,6 +56,8 @@ pub(crate) fn compute_matrix_x_mask<SIMDUnit: Operations>(
             let mut product = mask[j];
             ntt_multiply_montgomery(&mut product, &matrix[i * columns_in_a + j]);
             PolynomialRingElement::<SIMDUnit>::add(&mut result[i], &product);
+            #[cfg(not(any(hax, eurydice)))]
+            product.zeroize();
         }
         // We do a Barrett reduction here, since the absolute value of
         // `columns_in_a` additions might be as large as `columns_in_a
