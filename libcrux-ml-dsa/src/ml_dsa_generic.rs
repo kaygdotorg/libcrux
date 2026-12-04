@@ -55,7 +55,10 @@ pub(crate) mod generic {
         BITS_PER_GAMMA1_COEFFICIENT,
     );
 
-    /// Generate the serialized key pair and wipe temporary key material.
+    #[cfg_attr(
+        not(any(hax, eurydice)),
+        doc = "Generate the serialized key pair and wipe temporary key material."
+    )]
     #[cfg_attr(any(hax, eurydice), allow(unused_mut))]
     #[inline(always)]
     pub(crate) fn generate_key_pair<
@@ -165,7 +168,10 @@ pub(crate) mod generic {
         }
     }
 
-    /// Sign and wipe secret scratch after each attempt and before returning.
+    #[cfg_attr(
+        not(any(hax, eurydice)),
+        doc = "Sign and wipe secret scratch after each attempt and before returning."
+    )]
     #[cfg_attr(any(hax, eurydice), allow(unused_mut))]
     #[inline(always)]
     pub(crate) fn sign_internal<
