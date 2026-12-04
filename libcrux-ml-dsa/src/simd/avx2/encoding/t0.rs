@@ -1,3 +1,6 @@
+#[cfg(not(any(hax, eurydice)))]
+use libcrux_secrets::Zeroize;
+
 use libcrux_intrinsics::avx2::*;
 
 use crate::constants::BITS_IN_LOWER_PART_OF_T;
@@ -80,7 +83,9 @@ pub(crate) fn serialize(simd_unit: &Vec256, out: &mut [u8]) {
     let bits_sequential = serialize_aux(simd_unit_changed);
     mm_storeu_bytes_si128(&mut serialized, bits_sequential);
 
-    out.copy_from_slice(&serialized[0..13])
+    out.copy_from_slice(&serialized[0..13]);
+    #[cfg(not(any(hax, eurydice)))]
+    serialized.zeroize();
 }
 
 #[inline(always)]
@@ -110,6 +115,8 @@ fn deserialize_unsigned(serialized: &[u8], out: &mut Vec256) {
     serialized_extended[0..13].copy_from_slice(serialized);
 
     let serialized = mm_loadu_si128(&serialized_extended);
+    #[cfg(not(any(hax, eurydice)))]
+    serialized_extended.zeroize();
     let serialized = mm256_set_m128i(serialized, serialized);
 
     // XXX: re-use out variable

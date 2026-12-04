@@ -1,3 +1,6 @@
+#[cfg(not(any(hax, eurydice)))]
+use libcrux_secrets::Zeroize;
+
 use libcrux_intrinsics::avx2::*;
 
 use crate::simd::avx2::Eta;
@@ -70,6 +73,8 @@ fn serialize_when_eta_is_2(simd_unit: &Vec256, out: &mut [u8]) {
 
     mm_storeu_bytes_si128(&mut serialized[0..16], adjacent_6_combined);
     out.copy_from_slice(&serialized[0..3]);
+    #[cfg(not(any(hax, eurydice)))]
+    serialized.zeroize();
 }
 
 #[inline(always)]
@@ -129,7 +134,9 @@ fn serialize_when_eta_is_4(simd_unit: &Vec256, out: &mut [u8]) {
 
     mm_storeu_bytes_si128(&mut serialized[0..16], adjacent_4_combined);
 
-    out.copy_from_slice(&serialized[0..4])
+    out.copy_from_slice(&serialized[0..4]);
+    #[cfg(not(any(hax, eurydice)))]
+    serialized.zeroize();
 }
 
 #[cfg_attr(hax, hax_lib::requires(
