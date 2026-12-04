@@ -29,8 +29,12 @@ pub(crate) trait Repr: Copy + Clone {
     fn repr(&self) -> [i32; COEFFICIENTS_IN_SIMD_UNIT];
 }
 
-#[cfg(not(hax))]
+#[cfg(all(not(hax), eurydice))]
 pub trait Repr {}
+
+/// Native representations support wiping their backing storage.
+#[cfg(not(any(hax, eurydice)))]
+pub trait Repr: libcrux_secrets::Zeroize {}
 
 #[cfg_attr(hax, hax_lib::attributes)]
 pub(crate) trait Operations: Copy + Clone + Repr {

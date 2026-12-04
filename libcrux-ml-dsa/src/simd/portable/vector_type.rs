@@ -31,3 +31,12 @@ pub(crate) fn to_coefficient_array(
 ) {
     out.copy_from_slice(&value.values);
 }
+
+/// Wipe the coefficient storage without changing the representation.
+#[cfg(not(any(hax, eurydice)))]
+impl libcrux_secrets::Zeroize for Coefficients {
+    #[inline(always)]
+    fn zeroize(&mut self) {
+        self.values.zeroize();
+    }
+}

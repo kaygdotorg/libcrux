@@ -1,3 +1,6 @@
+#[cfg(not(any(hax, eurydice)))]
+use libcrux_secrets::Zeroize;
+
 use crate::{
     constants::{Eta, COEFFICIENTS_IN_RING_ELEMENT},
     encoding,
@@ -250,6 +253,7 @@ pub(crate) fn add_error_domain_separator(slice: &[u8], domain_separator: u16) ->
 }
 
 #[inline(always)]
+#[cfg_attr(any(hax, eurydice), allow(unused_mut))]
 pub(crate) fn sample_four_error_ring_elements<SIMDUnit: Operations, Shake256: shake256::XofX4>(
     eta: Eta,
     seed: &[u8],
@@ -257,13 +261,20 @@ pub(crate) fn sample_four_error_ring_elements<SIMDUnit: Operations, Shake256: sh
     re: &mut [PolynomialRingElement<SIMDUnit>],
 ) {
     // Prepare the seeds
-    let seed0 = add_error_domain_separator(seed, start_index);
-    let seed1 = add_error_domain_separator(seed, start_index + 1);
-    let seed2 = add_error_domain_separator(seed, start_index + 2);
-    let seed3 = add_error_domain_separator(seed, start_index + 3);
+    let mut seed0 = add_error_domain_separator(seed, start_index);
+    let mut seed1 = add_error_domain_separator(seed, start_index + 1);
+    let mut seed2 = add_error_domain_separator(seed, start_index + 2);
+    let mut seed3 = add_error_domain_separator(seed, start_index + 3);
 
     let mut state = Shake256::init_absorb_x4(&seed0, &seed1, &seed2, &seed3);
-    let randomnesses = state.squeeze_first_block_x4();
+    let mut randomnesses = state.squeeze_first_block_x4();
+    #[cfg(not(any(hax, eurydice)))]
+    {
+        seed0.zeroize();
+        seed1.zeroize();
+        seed2.zeroize();
+        seed3.zeroize();
+    }
 
     // Every call to |rejection_sample_less_than_field_modulus|
     // will result in a call to |SIMDUnit::rejection_sample_less_than_field_modulus|;
@@ -305,9 +316,17 @@ pub(crate) fn sample_four_error_ring_elements<SIMDUnit: Operations, Shake256: sh
         &mut out[3],
     );
 
+    #[cfg(not(any(hax, eurydice)))]
+    {
+        randomnesses.0.zeroize();
+        randomnesses.1.zeroize();
+        randomnesses.2.zeroize();
+        randomnesses.3.zeroize();
+    }
+
     while !done0 || !done1 || !done2 || !done3 {
         // Always sample another 4, but we only use it if we actually need it.
-        let randomnesses = state.squeeze_next_block_x4();
+        let mut randomnesses = state.squeeze_next_block_x4();
         if !done0 {
             done0 = rejection_sample_less_than_eta::<SIMDUnit>(
                 eta,
@@ -340,6 +359,13 @@ pub(crate) fn sample_four_error_ring_elements<SIMDUnit: Operations, Shake256: sh
                 &mut out[3],
             );
         }
+        #[cfg(not(any(hax, eurydice)))]
+        {
+            randomnesses.0.zeroize();
+            randomnesses.1.zeroize();
+            randomnesses.2.zeroize();
+            randomnesses.3.zeroize();
+        }
     }
 
     // XXX: Core.Cmp.f_min is not implemented
@@ -348,6 +374,8 @@ pub(crate) fn sample_four_error_ring_elements<SIMDUnit: Operations, Shake256: sh
     for i in start_index as usize..max {
         PolynomialRingElement::<SIMDUnit>::from_i32_array(&out[i % 4], &mut re[i]);
     }
+    #[cfg(not(any(hax, eurydice)))]
+    out.zeroize();
 }
 
 #[inline(always)]
@@ -361,17 +389,22 @@ fn sample_mask_ring_element<SIMDUnit: Operations, Shake256: shake256::DsaXof>(
             let mut out = [0u8; 576];
             Shake256::shake256::<576>(seed, &mut out);
             encoding::gamma1::deserialize::<SIMDUnit>(gamma1_exponent, &out, result);
+            #[cfg(not(any(hax, eurydice)))]
+            out.zeroize();
         }
         19 => {
             let mut out = [0u8; 640];
             Shake256::shake256::<640>(seed, &mut out);
             encoding::gamma1::deserialize::<SIMDUnit>(gamma1_exponent, &out, result);
+            #[cfg(not(any(hax, eurydice)))]
+            out.zeroize();
         }
         _ => unreachable!(),
     }
 }
 
 #[inline(always)]
+#[cfg_attr(any(hax, eurydice), allow(unused_mut))]
 pub(crate) fn sample_mask_vector<
     SIMDUnit: Operations,
     Shake256: shake256::DsaXof,
@@ -388,10 +421,10 @@ pub(crate) fn sample_mask_vector<
     debug_assert!(dimension == 4 || dimension == 5 || dimension == 7);
     // So we can always sample 4 elements in one go first.
 
-    let seed0 = add_error_domain_separator(seed, *domain_separator);
-    let seed1 = add_error_domain_separator(seed, *domain_separator + 1);
-    let seed2 = add_error_domain_separator(seed, *domain_separator + 2);
-    let seed3 = add_error_domain_separator(seed, *domain_separator + 3);
+    let mut seed0 = add_error_domain_separator(seed, *domain_separator);
+    let mut seed1 = add_error_domain_separator(seed, *domain_separator + 1);
+    let mut seed2 = add_error_domain_separator(seed, *domain_separator + 2);
+    let mut seed3 = add_error_domain_separator(seed, *domain_separator + 3);
     *domain_separator += 4;
 
     match gamma1_exponent {
@@ -407,6 +440,13 @@ pub(crate) fn sample_mask_vector<
             encoding::gamma1::deserialize::<SIMDUnit>(gamma1_exponent, &out1, &mut mask[1]);
             encoding::gamma1::deserialize::<SIMDUnit>(gamma1_exponent, &out2, &mut mask[2]);
             encoding::gamma1::deserialize::<SIMDUnit>(gamma1_exponent, &out3, &mut mask[3]);
+            #[cfg(not(any(hax, eurydice)))]
+            {
+                out0.zeroize();
+                out1.zeroize();
+                out2.zeroize();
+                out3.zeroize();
+            }
         }
         19 => {
             let mut out0 = [0; 640];
@@ -420,17 +460,34 @@ pub(crate) fn sample_mask_vector<
             encoding::gamma1::deserialize::<SIMDUnit>(gamma1_exponent, &out1, &mut mask[1]);
             encoding::gamma1::deserialize::<SIMDUnit>(gamma1_exponent, &out2, &mut mask[2]);
             encoding::gamma1::deserialize::<SIMDUnit>(gamma1_exponent, &out3, &mut mask[3]);
+            #[cfg(not(any(hax, eurydice)))]
+            {
+                out0.zeroize();
+                out1.zeroize();
+                out2.zeroize();
+                out3.zeroize();
+            }
         }
         _ => unreachable!(),
     }
 
+    #[cfg(not(any(hax, eurydice)))]
+    {
+        seed0.zeroize();
+        seed1.zeroize();
+        seed2.zeroize();
+        seed3.zeroize();
+    }
+
     #[allow(clippy::needless_range_loop)]
     for i in 4..dimension {
-        let seed = add_error_domain_separator(seed, *domain_separator);
+        let mut seed = add_error_domain_separator(seed, *domain_separator);
         *domain_separator += 1;
 
         // TODO: For 87 we may want to do another 4 and discard 1.
         sample_mask_ring_element::<SIMDUnit, Shake256>(&seed, &mut mask[i], gamma1_exponent);
+        #[cfg(not(any(hax, eurydice)))]
+        seed.zeroize();
     }
 }
 

@@ -26,3 +26,12 @@ pub(crate) fn from_coefficient_array(coefficient_array: &[i32], out: &mut Vec256
 pub(crate) fn to_coefficient_array(value: &Vec256, out: &mut [i32]) {
     libcrux_intrinsics::avx2::mm256_storeu_si256_i32(out, value.value);
 }
+
+/// Wipe the coefficient storage without changing the representation.
+#[cfg(not(any(hax, eurydice)))]
+impl libcrux_secrets::Zeroize for Vec256 {
+    #[inline(always)]
+    fn zeroize(&mut self) {
+        self.value.zeroize();
+    }
+}

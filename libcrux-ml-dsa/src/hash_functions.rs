@@ -279,6 +279,18 @@ pub(crate) mod portable {
         state3: KeccakState,
     }
 
+    // Portable incremental Keccak states are Copy and need an explicit wipe.
+    #[cfg(not(any(hax, eurydice)))]
+    impl Drop for Shake256X4 {
+        fn drop(&mut self) {
+            use libcrux_secrets::Zeroize;
+            self.state0.zeroize();
+            self.state1.zeroize();
+            self.state2.zeroize();
+            self.state3.zeroize();
+        }
+    }
+
     #[inline(always)]
     fn init_absorb_x4(input0: &[u8], input1: &[u8], input2: &[u8], input3: &[u8]) -> Shake256X4 {
         let mut state0 = incremental::shake256_init();
