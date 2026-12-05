@@ -599,6 +599,7 @@ pub(crate) mod generic {
         return Err(VerificationError::CommitmentHashesDontMatchError);
     }
 
+    #[cfg_attr(any(hax, eurydice), allow(unused_mut))]
     #[inline(always)]
     pub(crate) fn sign_pre_hashed_mut<
         SIMDUnit: Operations,
@@ -614,17 +615,23 @@ pub(crate) mod generic {
         message: &[u8],
         context: &[u8],
         pre_hash_buffer: &mut [u8],
-        randomness: [u8; SIGNING_RANDOMNESS_SIZE],
+        mut randomness: [u8; SIGNING_RANDOMNESS_SIZE],
         signature: &mut [u8; SIGNATURE_SIZE],
     ) -> Result<(), SigningError> {
         if context.len() > CONTEXT_MAX_LEN {
+            #[cfg(not(any(hax, eurydice)))]
+            randomness.zeroize();
             return Err(SigningError::ContextTooLongError);
         }
         PH::hash::<Shake128>(message, pre_hash_buffer);
         let domain_separation_context = match DomainSeparationContext::new(context, Some(PH::oid()))
         {
             Ok(dsc) => dsc,
-            Err(_) => return Err(SigningError::ContextTooLongError),
+            Err(_) => {
+                #[cfg(not(any(hax, eurydice)))]
+                randomness.zeroize();
+                return Err(SigningError::ContextTooLongError);
+            }
         };
         sign_internal::<SIMDUnit, Sampler, Shake128X4, Shake256, Shake256Xof, Shake256X4>(
             signing_key,
@@ -678,6 +685,7 @@ pub(crate) mod generic {
         }
     }
 
+    #[cfg_attr(any(hax, eurydice), allow(unused_mut))]
     #[inline(always)]
     pub(crate) fn sign_mut<
         SIMDUnit: Operations,
@@ -690,12 +698,16 @@ pub(crate) mod generic {
         signing_key: &[u8],
         message: &[u8],
         context: &[u8],
-        randomness: [u8; SIGNING_RANDOMNESS_SIZE],
+        mut randomness: [u8; SIGNING_RANDOMNESS_SIZE],
         signature: &mut [u8; SIGNATURE_SIZE],
     ) -> Result<(), SigningError> {
         let domain_separation_context = match DomainSeparationContext::new(context, None) {
             Ok(dsc) => dsc,
-            Err(_) => return Err(SigningError::ContextTooLongError),
+            Err(_) => {
+                #[cfg(not(any(hax, eurydice)))]
+                randomness.zeroize();
+                return Err(SigningError::ContextTooLongError);
+            }
         };
         sign_internal::<SIMDUnit, Sampler, Shake128X4, Shake256, Shake256Xof, Shake256X4>(
             signing_key,
