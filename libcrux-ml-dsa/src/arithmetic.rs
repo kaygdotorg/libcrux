@@ -1,3 +1,6 @@
+#[cfg(not(any(hax, eurydice)))]
+use libcrux_secrets::Zeroize;
+
 use crate::{
     constants::{Gamma2, COEFFICIENTS_IN_RING_ELEMENT},
     polynomial::PolynomialRingElement,
@@ -186,6 +189,10 @@ pub(crate) fn make_hint<SIMDUnit: Operations>(
 
         hint[i] = hint_simd.to_i32_array();
     }
+
+    // The caller clears its hint, but this buffer still holds the last row.
+    #[cfg(not(any(hax, eurydice)))]
+    hint_simd.zeroize();
 
     true_hints
 }
