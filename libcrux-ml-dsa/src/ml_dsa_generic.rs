@@ -121,20 +121,18 @@ pub(crate) mod generic {
             for i in 0..s1_ntt.len() {
                 ntt(&mut s1_ntt[i]);
             }
+            // `a_as_ntt` is borrowed read-only, so it never holds a product
+            // with the secret vector and stays public: it needs no wipe.
             compute_as1_plus_s2::<SIMDUnit>(
                 ROWS_IN_A,
                 COLUMNS_IN_A,
-                &mut a_as_ntt,
+                &a_as_ntt,
                 &s1_ntt,
                 &s1_s2,
                 &mut t0,
             );
-            // The matrix now holds products with the secret vector.
             #[cfg(not(any(hax, eurydice)))]
-            {
-                s1_ntt.zeroize();
-                a_as_ntt.zeroize();
-            }
+            s1_ntt.zeroize();
         }
 
         // Declassification: `t` is part of the public key, but split

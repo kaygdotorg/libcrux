@@ -12,21 +12,37 @@ use crate::{
 // Not inlining this makes key generation 3x slower for avx2. Only `inline` this
 // function costs 30% performance too.
 /// Compute InvertNTT(Â ◦ ŝ₁) + s₂
+///
+/// Each product with the secret ŝ₁ goes into one scratch polynomial, never
+/// into `a_as_ntt`, which is only read. The matrix stays public, so only that
+/// scratch polynomial needs a wipe, instead of the whole matrix.
 #[inline(always)]
 pub(crate) fn compute_as1_plus_s2<SIMDUnit: Operations>(
     rows_in_a: usize,
     columns_in_a: usize,
-    a_as_ntt: &mut [PolynomialRingElement<SIMDUnit>],
+    a_as_ntt: &[PolynomialRingElement<SIMDUnit>],
     s1_ntt: &[PolynomialRingElement<SIMDUnit>],
     s1_s2: &[PolynomialRingElement<SIMDUnit>],
     result: &mut [PolynomialRingElement<SIMDUnit>],
 ) {
+    // Every multiplication replaces the whole scratch polynomial. Reuse its
+    // storage so only the last product needs an explicit wipe.
+    #[cfg(not(any(hax, eurydice)))]
+    let mut product = PolynomialRingElement::zero();
     for i in 0..rows_in_a {
         for j in 0..columns_in_a {
-            ntt_multiply_montgomery::<SIMDUnit>(&mut a_as_ntt[i * columns_in_a + j], &s1_ntt[j]);
-            PolynomialRingElement::add(&mut result[i], &mut a_as_ntt[i * columns_in_a + j]);
+            #[cfg(any(hax, eurydice))]
+            let mut product = s1_ntt[j];
+            #[cfg(not(any(hax, eurydice)))]
+            {
+                product = s1_ntt[j];
+            }
+            ntt_multiply_montgomery::<SIMDUnit>(&mut product, &a_as_ntt[i * columns_in_a + j]);
+            PolynomialRingElement::add(&mut result[i], &product);
         }
     }
+    #[cfg(not(any(hax, eurydice)))]
+    product.zeroize();
 
     for i in 0..result.len() {
         // We do a Barrett reduction here, since the absolute value of
