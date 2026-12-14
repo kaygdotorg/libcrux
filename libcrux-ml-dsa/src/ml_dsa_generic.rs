@@ -168,7 +168,7 @@ pub(crate) mod generic {
 
     #[cfg_attr(
         not(any(hax, eurydice)),
-        doc = "Sign and wipe secret scratch after each attempt and before returning."
+        doc = "Sign, then wipe secret scratch before returning."
     )]
     #[cfg_attr(any(hax, eurydice), allow(unused_mut))]
     #[inline(always)]
@@ -256,6 +256,32 @@ pub(crate) mod generic {
         let mut signer_response = None;
         let mut hint = None;
 
+        // Native builds keep the per-attempt scratch below outside the loop.
+        // Every attempt then writes into the same storage, so one wipe after
+        // the loop clears the last attempt, and each earlier attempt is
+        // overwritten by the next. Each attempt fully overwrites every one of
+        // these buffers before it reads them:
+        // - `mask`: `sample_mask_vector` deserializes all its polynomials;
+        // - `mask_ntt`, `challenge_times_s1`, `challenge_times_s2`: whole-array
+        //   copies;
+        // - `a_x_mask`: reset to zero, since `compute_matrix_x_mask` adds into it;
+        // - `w0`, `commitment`: `decompose_vector` writes every coefficient.
+        // Wiping these on every attempt instead made signing measurably slower.
+        #[cfg(not(any(hax, eurydice)))]
+        let mut mask = [PolynomialRingElement::zero(); COLUMNS_IN_A];
+        #[cfg(not(any(hax, eurydice)))]
+        let mut w0 = [PolynomialRingElement::zero(); ROWS_IN_A];
+        #[cfg(not(any(hax, eurydice)))]
+        let mut commitment = [PolynomialRingElement::zero(); ROWS_IN_A];
+        #[cfg(not(any(hax, eurydice)))]
+        let mut mask_ntt = [PolynomialRingElement::zero(); COLUMNS_IN_A];
+        #[cfg(not(any(hax, eurydice)))]
+        let mut a_x_mask = [PolynomialRingElement::zero(); ROWS_IN_A];
+        #[cfg(not(any(hax, eurydice)))]
+        let mut challenge_times_s1 = [PolynomialRingElement::zero(); COLUMNS_IN_A];
+        #[cfg(not(any(hax, eurydice)))]
+        let mut challenge_times_s2 = [PolynomialRingElement::zero(); ROWS_IN_A];
+
         // As specified in [FIPS 204, Appendix C], the minimum number of
         // attempts in this rejection sampling loop is 814. This puts the
         // probability of failure at 2⁻²⁵⁶ or less.
@@ -264,8 +290,11 @@ pub(crate) mod generic {
         while attempt < REJECTION_SAMPLE_BOUND_SIGN {
             attempt += 1;
 
+            #[cfg(any(hax, eurydice))]
             let mut mask = [PolynomialRingElement::zero(); COLUMNS_IN_A];
+            #[cfg(any(hax, eurydice))]
             let mut w0 = [PolynomialRingElement::zero(); ROWS_IN_A];
+            #[cfg(any(hax, eurydice))]
             let mut commitment = [PolynomialRingElement::zero(); ROWS_IN_A];
 
             sample_mask_vector::<SIMDUnit, Shake256, Shake256X4>(
@@ -277,8 +306,15 @@ pub(crate) mod generic {
             );
 
             {
+                #[cfg(any(hax, eurydice))]
                 let mut a_x_mask = [PolynomialRingElement::zero(); ROWS_IN_A];
+                #[cfg(any(hax, eurydice))]
                 let mut mask_ntt = mask.clone();
+                #[cfg(not(any(hax, eurydice)))]
+                {
+                    a_x_mask = [PolynomialRingElement::zero(); ROWS_IN_A];
+                    mask_ntt = mask;
+                }
                 for i in 0..mask_ntt.len() {
                     ntt(&mut mask_ntt[i]);
                 }
@@ -296,11 +332,6 @@ pub(crate) mod generic {
                     &mut w0,
                     &mut commitment,
                 );
-                #[cfg(not(any(hax, eurydice)))]
-                {
-                    mask_ntt.zeroize();
-                    a_x_mask.zeroize();
-                }
             }
 
             let mut commitment_hash_candidate = [0; COMMITMENT_HASH_SIZE];
@@ -346,19 +377,21 @@ pub(crate) mod generic {
 
             // We need to clone here in case we need s1_as_ntt or s2_as_ntt again in
             // another iteration of the loop.
+            #[cfg(any(hax, eurydice))]
             let mut challenge_times_s1 = s1_as_ntt.clone();
+            #[cfg(any(hax, eurydice))]
             let mut challenge_times_s2 = s2_as_ntt.clone();
+            #[cfg(not(any(hax, eurydice)))]
+            {
+                challenge_times_s1 = s1_as_ntt;
+                challenge_times_s2 = s2_as_ntt;
+            }
 
             vector_times_ring_element::<SIMDUnit>(&mut challenge_times_s1, &verifier_challenge);
             vector_times_ring_element::<SIMDUnit>(&mut challenge_times_s2, &verifier_challenge);
 
             add_vectors::<SIMDUnit>(COLUMNS_IN_A, &mut mask, &challenge_times_s1);
             subtract_vectors::<SIMDUnit>(ROWS_IN_A, &mut w0, &challenge_times_s2);
-            #[cfg(not(any(hax, eurydice)))]
-            {
-                challenge_times_s1.zeroize();
-                challenge_times_s2.zeroize();
-            }
 
             // NOTE: Regarding the norm checks below, it is safe to
             // leak the index of a violating coefficient during ML-DSA
@@ -433,21 +466,23 @@ pub(crate) mod generic {
                     challenge_times_t0.zeroize();
                 }
             }
-            // This also runs after rejection, when the candidate stays secret.
-            #[cfg(not(any(hax, eurydice)))]
-            {
-                mask.zeroize();
-                w0.zeroize();
-                commitment.zeroize();
-            }
         }
 
+        // Every return below comes after this wipe.
         #[cfg(not(any(hax, eurydice)))]
         {
             mask_seed.zeroize();
             s1_as_ntt.zeroize();
             s2_as_ntt.zeroize();
             t0_as_ntt.zeroize();
+            // The last attempt's scratch; see the comment above the loop.
+            mask.zeroize();
+            w0.zeroize();
+            commitment.zeroize();
+            mask_ntt.zeroize();
+            a_x_mask.zeroize();
+            challenge_times_s1.zeroize();
+            challenge_times_s2.zeroize();
         }
 
         let commitment_hash = match commitment_hash {
